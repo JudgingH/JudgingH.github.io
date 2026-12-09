@@ -1,0 +1,1199 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="用四个 Rank 的交互图，学习 Broadcast、All-to-All 等常见 LLM 分布式通信原语。">
+  <link rel="icon" href="data:,">
+  <title>LLM 分布式通信图解</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f4f5f1;
+      --white: #fff;
+      --ink: #182622;
+      --muted: #53615b;
+      --line: #dce2db;
+      --accent: #ac3c25;
+      --accent-soft: #f8e9e2;
+      --dark: #14221f;
+      --dark-line: #354641;
+      --dark-text: #eaf3ec;
+      --dark-muted: #afc0b8;
+      --mono: 'Cascadia Mono', 'SFMono-Regular', Consolas, monospace;
+      --sans: Inter, 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; min-width: 280px; background: var(--paper); color: var(--ink); font: 15px/1.62 var(--sans); }
+    a { color: inherit; text-underline-offset: 3px; }
+    button, select { font: inherit; }
+    button { color: inherit; }
+    :focus-visible { outline: 3px solid #d46848; outline-offset: 3px; }
+    [hidden] { display: none !important; }
+    h1, h2, h3, p { margin: 0; }
+    h1, h2, h3 { line-height: 1.2; }
+    code, .mono { font-family: var(--mono); }
+    .frame { width: min(1320px, calc(100% - 80px)); margin-inline: auto; }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .topbar { border-bottom: 1px solid var(--line); }
+    .topbar-inner { min-height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 750; text-decoration: none; }
+    .brand-mark {
+      display: grid;
+      grid-template-columns: repeat(2, 4px);
+      align-content: center;
+      justify-content: center;
+      gap: 3px;
+      width: 26px;
+      height: 26px;
+      background: var(--ink);
+      border-radius: 6px;
+    }
+    .brand-mark i { width: 4px; height: 4px; border-radius: 1px; background: #e4f4e6; }
+    .brand-mark i:nth-child(2) { background: #fba381; }
+    .topnav { display: flex; gap: 25px; color: var(--muted); font-size: .89rem; }
+    .topnav a { text-decoration: none; }
+    .topnav a:hover { color: var(--accent); text-decoration: underline; }
+
+    .hero { padding-block: 39px 33px; }
+    .hero h1 { font-size: clamp(2rem, 4.2vw, 4rem); font-weight: 850; letter-spacing: -.047em; }
+    .hero h1 span { color: var(--accent); }
+    .hero p { margin-top: 12px; color: var(--muted); font-size: clamp(.92rem, 1.3vw, 1.08rem); }
+    .workspace { display: grid; grid-template-columns: 208px minmax(0, 1fr); align-items: start; gap: 20px; }
+    .rail, .lesson { border: 1px solid var(--line); border-radius: 14px; background: var(--white); min-width: 0; }
+    .rail { padding: 17px 11px 11px; }
+    .rail-heading { margin: 0 8px 11px; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .rail-heading h2 { font-size: .97rem; }
+    .rail-heading span { color: var(--muted); font: .75rem var(--mono); }
+    .nav-group + .nav-group { margin-top: 11px; }
+    .nav-group h3 { color: var(--muted); padding: 5px 8px; font-size: .73rem; font-weight: 680; }
+    .primitive-button {
+      display: block;
+      width: 100%;
+      min-height: 31px;
+      padding: 5px 8px;
+      color: #35453e;
+      background: transparent;
+      border: 0;
+      border-left: 2px solid transparent;
+      border-radius: 5px;
+      text-align: left;
+      font: 650 .8rem/1.3 var(--mono);
+      cursor: pointer;
+    }
+    .primitive-button:hover { background: var(--paper); }
+    .primitive-button[aria-pressed="true"] { color: #872f1c; border-left-color: var(--accent); background: var(--accent-soft); }
+    .compact-nav { display: none; }
+
+    .lesson { padding: 23px; }
+    .lesson-header { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 19px; }
+    .lesson-header h2 { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; row-gap: 3px; font-size: clamp(1.65rem, 3.15vw, 2.65rem); letter-spacing: -.045em; }
+    .lesson-header h2 small { color: var(--accent); font-size: .43em; letter-spacing: 0; }
+    .lesson-header p { color: var(--muted); margin-top: 7px; }
+    .root-control { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .8rem; }
+    select { min-height: 38px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--white); color: var(--ink); }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-bottom: 12px; }
+    .play, .phase {
+      min-height: 38px;
+      padding: 5px 12px;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      background: transparent;
+      font-weight: 650;
+      font-size: .82rem;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .play { min-width: 101px; color: #fff; background: var(--ink); }
+    .play:hover { background: #324c41; }
+    .play-icon { display: inline-block; width: 1em; margin-right: 5px; text-align: center; }
+    .phases { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+    .phase { min-height: 30px; color: var(--muted); padding: 4px 10px; }
+    .phase:hover { color: var(--ink); }
+    .phase[aria-pressed="true"] { border-color: var(--line); background: var(--white); color: var(--ink); }
+    .phase-number { margin-right: 4px; color: var(--accent); font: 700 .72rem var(--mono); }
+
+    .diagram { margin: 0; overflow: hidden; border-radius: 11px; background: var(--dark); color: var(--dark-text); }
+    .flow-area {
+      position: relative;
+      padding: 19px 19px 17px;
+      background-image: radial-gradient(#30433b 1px, transparent 1px);
+      background-size: 16px 16px;
+    }
+    .flow-layout { display: grid; grid-template-columns: minmax(128px, 178px) minmax(40px, 1fr) minmax(128px, 178px); align-items: end; }
+    .wire-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    .lane { position: relative; z-index: 1; min-width: 0; }
+    .lane-left { grid-column: 1; }
+    .lane-right { grid-column: 3; }
+    .lane-title { display: flex; align-items: baseline; justify-content: space-between; gap: 5px; margin-bottom: 9px; font-size: .76rem; }
+    .lane-title span { font: 500 .67rem var(--mono); color: var(--dark-muted); }
+    .rank-list { display: grid; gap: 8px; }
+    .rank-card {
+      width: 100%;
+      height: 58px;
+      min-width: 0;
+      padding: 5px 8px;
+      display: grid;
+      grid-template-rows: 15px 25px;
+      align-content: center;
+      gap: 4px;
+      border: 1px solid var(--dark-line);
+      border-radius: 8px;
+      background: #1c2c26;
+      color: var(--dark-text);
+      text-align: left;
+    }
+    button.rank-card { cursor: pointer; }
+    button.rank-card:hover, .rank-card.is-focused { border-color: #a3bdb1; }
+    .rank-card.is-focused { background: #293f35; }
+    .rank-card.is-muted { opacity: .42; }
+    .rank-label { display: flex; align-items: center; gap: 6px; color: #c5d4cb; font: 700 .72rem/15px var(--mono); }
+    .root-label { color: #ffc4a8; }
+    .chips { display: flex; align-items: center; gap: 4px; min-width: 0; white-space: nowrap; }
+    .chip {
+      display: inline-grid;
+      place-items: center;
+      min-width: 20px;
+      height: 25px;
+      padding-inline: 4px;
+      border: 1px solid color-mix(in srgb, var(--token) 48%, transparent);
+      border-radius: 4px;
+      background: color-mix(in srgb, var(--token) 15%, #1c2b25);
+      color: var(--token);
+      font: 650 .8rem/1 var(--mono);
+    }
+    .chip.is-pending { opacity: .51; }
+    .chip.is-unrelated { opacity: .28; }
+    .empty { color: #a4b2aa; font-size: .7rem; }
+    .diagram-caption {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 6px 14px;
+      align-items: baseline;
+      min-height: 54px;
+      padding: 10px 19px;
+      border-top: 1px solid var(--dark-line);
+      background: #182822;
+      color: #ecf6ef;
+      font-size: .81rem;
+    }
+    .caption-action { background: transparent; border: 0; padding: 0; color: var(--dark-muted); white-space: nowrap; text-align: left; font-size: .74rem; }
+    button.caption-action { cursor: pointer; color: #c2eed5; text-decoration: underline; text-underline-offset: 3px; }
+    .diagram-note { color: var(--muted); font-size: .78rem; margin-top: 9px; }
+
+    .takeaways { display: grid; grid-template-columns: .85fr 1.5fr 1.15fr; gap: 17px; margin-top: 17px; padding-top: 16px; border-top: 1px solid var(--line); }
+    .takeaways h3 { font-size: .76rem; color: var(--muted); margin-bottom: 5px; }
+    .takeaways p { font-size: .86rem; }
+    .takeaways code { color: #8b2d1b; font-size: .79rem; overflow-wrap: anywhere; }
+    .detail { margin-top: 14px; padding: 10px 12px; border-left: 2px solid #d6dfd5; background: #f5f7f3; color: #43524a; font-size: .83rem; }
+    .detail:empty { display: none; }
+
+    .patterns { padding-block: 40px 37px; }
+    .patterns h2 { font-size: clamp(1.45rem, 3vw, 2.15rem); letter-spacing: -.035em; }
+    .patterns > p { color: var(--muted); margin-top: 7px; }
+    .pattern-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
+    .pattern {
+      min-width: 0;
+      padding: 16px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--white);
+    }
+    .pattern h3 { font-size: .98rem; }
+    .pattern p { margin: 8px 0 11px; color: var(--muted); font-size: .83rem; }
+    .jump {
+      border: 1px solid #e7cabd;
+      border-radius: 4px;
+      padding: 3px 7px;
+      margin: 3px 3px 0 0;
+      background: #fcf2ec;
+      color: #872f1c;
+      font: 650 .72rem/1.4 var(--mono);
+      cursor: pointer;
+    }
+    .jump:hover { background: var(--accent-soft); border-color: #ba624c; }
+    .identities { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 20px; padding-top: 16px; color: var(--muted); font-size: .82rem; }
+    .identities code { color: var(--ink); overflow-wrap: anywhere; }
+    .footer { padding-block: 17px 25px; border-top: 1px solid var(--line); color: var(--muted); font-size: .78rem; }
+    .sources { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; }
+    .sources a { text-decoration-color: #a7b2a8; }
+    .sources a:hover { color: var(--accent); }
+    .share-note { margin-top: 8px; }
+
+    @media (max-width: 1050px) {
+      .frame { width: calc(100% - 44px); }
+      .workspace { grid-template-columns: 178px minmax(0, 1fr); gap: 14px; }
+      .lesson { padding: 17px; }
+    }
+    @media (max-width: 820px) {
+      .workspace { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+      .rail { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 12px; padding: 8px 11px; }
+      .rail-heading { align-items: center; margin: 0; white-space: nowrap; }
+      #primitive-nav { display: none; }
+      .compact-nav { display: block; min-width: 0; width: 100%; }
+      .hero { padding-block: 29px 23px; }
+      .pattern-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 560px) {
+      .frame { width: calc(100% - 24px); }
+      .topbar-inner { min-height: 54px; }
+      .topnav { gap: 12px; font-size: .77rem; }
+      .brand { gap: 6px; font-size: .85rem; }
+      .brand-mark { width: 21px; height: 21px; }
+      .lesson { padding: 11px; }
+      .lesson-header { align-items: flex-start; flex-direction: column; gap: 7px; margin-bottom: 12px; }
+      .lesson-header p { font-size: .85rem; }
+      .flow-area { padding: 12px 8px 11px; }
+      .flow-layout { grid-template-columns: minmax(94px, 34%) minmax(22px, 1fr) minmax(94px, 34%); }
+      .lane-title { font-size: .69rem; margin-bottom: 7px; }
+      .lane-title span { font-size: .59rem; }
+      .rank-list { gap: 6px; }
+      .rank-card { padding-inline: 4px; height: 52px; grid-template-rows: 13px 22px; }
+      .rank-label { font-size: .64rem; line-height: 13px; }
+      .chips { gap: 2px; }
+      .chip { min-width: 17px; height: 22px; padding-inline: 2px; font-size: .67rem; }
+      .diagram-caption { padding-inline: 9px; grid-template-columns: minmax(0, 1fr); }
+      .takeaways { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .takeaways > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+      .patterns { padding-block: 28px 24px; }
+      .pattern-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 350px) {
+      .frame { width: calc(100% - 16px); }
+      .topnav a:first-child { display: none; }
+      .rail { gap: 5px; }
+      .rail-heading span { display: none; }
+      .lesson { padding-inline: 8px; }
+      .phase { padding-inline: 6px; }
+      .play { padding-inline: 7px; min-width: 86px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="frame topbar-inner">
+      <a class="brand" href="#top"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>分布式通信</a>
+      <nav class="topnav" aria-label="页面导航">
+        <a href="#explorer">原语图解</a>
+        <a href="#patterns">LLM 场景</a>
+      </nav>
+    </div>
+  </header>
+  <main id="top" class="frame">
+    <section class="hero" aria-labelledby="title">
+      <h1 id="title">LLM 分布式<span>通信图解</span></h1>
+      <p>以四张 GPU、每卡一个 Rank 为例，看清数据如何复制、重排或归约，以及结果最终落在哪里。</p>
+    </section>
+
+    <section id="explorer" class="workspace" aria-label="原语图解">
+      <aside class="rail" aria-labelledby="rail-title">
+        <div class="rail-heading"><h2 id="rail-title">通信原语</h2><span id="primitive-count"></span></div>
+        <nav id="primitive-nav" aria-label="选择通信原语"></nav>
+        <label for="primitive-select" class="sr-only">选择通信原语</label>
+        <select id="primitive-select" class="compact-nav"></select>
+      </aside>
+
+      <article class="lesson" aria-labelledby="primitive-title">
+        <header class="lesson-header">
+          <div>
+            <h2 id="primitive-title" tabindex="-1"><span id="primitive-en">All-to-All</span><small id="primitive-zh">全交换</small></h2>
+            <p id="primitive-summary"></p>
+          </div>
+          <label id="root-control" class="root-control" hidden>根 Rank
+            <select id="root-select">
+              <option value="0">Rank 0</option><option value="1">Rank 1</option>
+              <option value="2">Rank 2</option><option value="3">Rank 3</option>
+            </select>
+          </label>
+        </header>
+
+        <div class="controls">
+          <button id="play" type="button" class="play"><span id="play-icon" class="play-icon" aria-hidden="true">▶</span><span id="play-label">播放过程</span></button>
+          <div class="phases" role="group" aria-label="通信阶段">
+            <button type="button" class="phase" data-phase="0" aria-pressed="false"><span class="phase-number">1</span>输入</button>
+            <button type="button" class="phase" data-phase="1" aria-pressed="false"><span class="phase-number">2</span><span id="phase-action">传输</span></button>
+            <button type="button" class="phase" data-phase="2" aria-pressed="true"><span class="phase-number">3</span><span id="phase-result">输出</span></button>
+          </div>
+        </div>
+
+        <figure class="diagram" aria-label="四个 Rank 的输入、数据流和输出">
+          <div class="flow-area" id="flow-area">
+            <canvas id="wire-canvas" class="wire-canvas" aria-hidden="true"></canvas>
+            <div class="flow-layout">
+              <section class="lane lane-left" aria-label="输入张量">
+                <h3 class="lane-title">通信前<span aria-hidden="true">INPUT</span></h3>
+                <div id="inputs" class="rank-list"></div>
+              </section>
+              <section class="lane lane-right" aria-label="输出张量，可按 Rank 查看来源">
+                <h3 class="lane-title">通信后<span aria-hidden="true">OUTPUT</span></h3>
+                <div id="outputs" class="rank-list"></div>
+              </section>
+            </div>
+          </div>
+          <figcaption class="diagram-caption">
+            <span id="stage-info" aria-live="polite"></span>
+            <span id="focus-hint" class="caption-action">点选右侧 Rank 查看来源</span>
+            <button type="button" id="clear-focus" class="caption-action" hidden>显示全部 Rank</button>
+          </figcaption>
+        </figure>
+        <p id="diagram-note" class="diagram-note"></p>
+
+        <div class="takeaways">
+          <section><h3>输出落点</h3><p id="ownership"></p></section>
+          <section><h3>LLM 用法</h3><p id="llm-use"></p></section>
+          <section><h3>PyTorch 接口</h3><p><code id="api"></code></p></section>
+        </div>
+        <p id="detail" class="detail"></p>
+        <noscript><p>请启用 JavaScript 来切换原语并运行数据流图解。</p></noscript>
+      </article>
+    </section>
+
+    <section id="patterns" class="patterns" aria-labelledby="patterns-title">
+      <h2 id="patterns-title">LLM 并行从哪里用到它们</h2>
+      <p>从并行策略找到要交换的张量，点选原语回看数据流。</p>
+      <div class="pattern-grid">
+        <article class="pattern">
+          <h3>数据并行 · DDP</h3>
+          <p>各副本用不同样本计算梯度，在数据并行组内合并梯度，再做一致的参数更新。</p>
+          <button type="button" class="jump" data-primitive="all-reduce">All-Reduce</button>
+        </article>
+        <article class="pattern">
+          <h3>全分片 · FSDP / ZeRO-3</h3>
+          <p>计算前聚齐参数分片，反向计算后归约梯度，每个 Rank 留下自己负责的一片。</p>
+          <button type="button" class="jump" data-primitive="all-gather">All-Gather</button>
+          <button type="button" class="jump" data-primitive="reduce-scatter">Reduce-Scatter</button>
+        </article>
+        <article class="pattern">
+          <h3>张量与序列并行 · TP / SP</h3>
+          <p>张量并行训练或推理可合并线性层的部分和。序列并行可沿序列维聚齐或分片激活。</p>
+          <button type="button" class="jump" data-primitive="all-reduce">All-Reduce</button>
+          <button type="button" class="jump" data-primitive="all-gather">All-Gather</button>
+          <button type="button" class="jump" data-primitive="reduce-scatter">Reduce-Scatter</button>
+        </article>
+        <article class="pattern">
+          <h3>流水线并行 · PP</h3>
+          <p>前向激活发给下一阶段，反向激活梯度发回上一阶段。调度器可批量发起成对收发。</p>
+          <button type="button" class="jump" data-primitive="send-recv">Send / Recv</button>
+          <button type="button" class="jump" data-primitive="sendrecv">Sendrecv</button>
+        </article>
+        <article class="pattern">
+          <h3>专家并行 · MoE / EP</h3>
+          <p>按专家所在 Rank 派发 token，专家计算后回传并合并。每对 Rank 的 token 数可不同。</p>
+          <button type="button" class="jump" data-primitive="all-to-all">All-to-All</button>
+          <button type="button" class="jump" data-primitive="all-to-all-v">All-to-Allv</button>
+        </article>
+        <article class="pattern">
+          <h3>上下文并行 · CP</h3>
+          <p>注意力需要访问其他序列分片的 K/V。实现可收集 K/V、沿环传递，或交换序列与头的分片布局。</p>
+          <button type="button" class="jump" data-primitive="all-gather">All-Gather</button>
+          <button type="button" class="jump" data-primitive="send-recv">Send / Recv</button>
+          <button type="button" class="jump" data-primitive="all-to-all">All-to-All</button>
+        </article>
+      </div>
+      <p class="identities"><strong>语义等价（相同归约与分片顺序）</strong><code>Reduce → Broadcast ≡ All-Reduce</code><code>Reduce-Scatter → All-Gather ≡ All-Reduce</code></p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="frame">
+      <div class="sources">
+        <strong>参考文档</strong>
+        <a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/usage/collectives.html">NCCL Collectives</a>
+        <a href="https://docs.pytorch.org/docs/stable/distributed.html">PyTorch Distributed（dist）</a>
+        <a href="https://docs.pytorch.org/docs/stable/distributed.fsdp.fully_shard.html">PyTorch FSDP2</a>
+        <a href="https://docs.nvidia.com/megatron-core/developer-guide/0.18.1/user-guide/parallelism-guide.html">Megatron Core 并行策略</a>
+        <a href="https://docs.nvidia.com/nemo/megatron-bridge/nightly/training/hierarchical-context-parallel.html">Megatron Bridge 上下文并行</a>
+      </div>
+      <p class="share-note">分享时直接发送这个 HTML 文件，收件人用浏览器打开即可离线使用。</p>
+    </div>
+  </footer>
+
+  <script>
+    'use strict';
+
+    const primitiveGroups = [
+      { label: '有根集合通信', ids: ['broadcast', 'scatter', 'gather', 'reduce'] },
+      { label: '无根集合通信', ids: ['all-reduce', 'all-gather', 'reduce-scatter', 'all-to-all', 'all-gather-v', 'all-to-all-v'] },
+      { label: '点对点通信', ids: ['send-recv', 'sendrecv'] },
+      { label: '同步', ids: ['barrier'] },
+    ];
+
+    const modelRanks = [0, 1, 2, 3];
+    const sourceLabels = ['A', 'B', 'C', 'D'];
+    const partitionIndices = ['₀', '₁', '₂', '₃'];
+    const reducedColor = 4;
+
+    function localChips() {
+      return modelRanks.map(rank => [[sourceLabels[rank], rank]]);
+    }
+
+    function rootedChips(root, chips) {
+      return modelRanks.map(rank => rank === root ? chips : []);
+    }
+
+    function allRankEdges() {
+      return modelRanks.flatMap(source => modelRanks.map(destination => [source, destination]));
+    }
+
+    function reduceInput() {
+      return modelRanks.map(rank => modelRanks.map(index => [String((rank + 1) * (index + 1)), rank]));
+    }
+
+    function reducedChips() {
+      return modelRanks.map(index => [String(10 * (index + 1)), reducedColor]);
+    }
+
+    function allToAllBuffers(counts) {
+      const block = (source, destination) => {
+        const count = counts[source][destination];
+        if (count === 0) return [];
+        const suffix = count === 1 ? '' : `×${count}`;
+        return [[`${sourceLabels[source]}${partitionIndices[destination]}${suffix}`, source]];
+      };
+
+      return {
+        input: modelRanks.map(source => modelRanks.flatMap(destination => block(source, destination))),
+        output: modelRanks.map(destination => modelRanks.flatMap(source => block(source, destination))),
+        edges: allRankEdges().filter(([source, destination]) => counts[source][destination] > 0),
+      };
+    }
+
+    const primitives = {
+      broadcast: {
+        en: 'Broadcast',
+        zh: '广播',
+        summary: '由一个 root 提供数据，把同一份数据复制到组内每个 rank。',
+        output: '每个 rank 得到相同数据',
+        use: '训练初始化时，把 root 上的模型参数同步到其他数据并行副本。',
+        api: 'dist.broadcast',
+        detail: '所有成员使用同一个 root。接收端准备与源张量匹配的缓冲区，root 本地保留同样的数据。',
+        rooted: true,
+        build(root) {
+          const chips = localChips()[root];
+          return {
+            input: rootedChips(root, chips),
+            output: modelRanks.map(() => chips),
+            edges: modelRanks.map(destination => [root, destination]),
+            info: [
+              `R${root} 提供数据 ${sourceLabels[root]}。`,
+              `R${root} 的同一数据块发往其余 rank。`,
+              `全部 rank 持有同一份 ${sourceLabels[root]}。`,
+            ],
+          };
+        },
+      },
+      scatter: {
+        en: 'Scatter',
+        zh: '分发',
+        summary: 'root 按目标 rank 准备分块，每个 rank 领取属于自己的那一块。',
+        output: '每个 rank 得到不同分块',
+        use: '从集中加载的权重中，向各张量并行 rank 分发各自的分片。',
+        api: 'dist.scatter',
+        detail: 'root 的分块列表按目标 rank 排列。图中下标就是目的地，例如下标 ₂ 的块由 R2 领取。',
+        rooted: true,
+        build(root) {
+          const blocks = modelRanks.map(destination => [`${sourceLabels[root]}${partitionIndices[destination]}`, root]);
+          return {
+            input: rootedChips(root, blocks),
+            output: blocks.map(block => [block]),
+            edges: modelRanks.map(destination => [root, destination]),
+            info: [
+              `R${root} 按目标 rank 准备四块数据。`,
+              `第 j 块交给 Rj，R${root} 的分块在本地保留。`,
+              '四个 rank 各有一块，块的下标与接收 rank 对应。',
+            ],
+          };
+        },
+      },
+      gather: {
+        en: 'Gather',
+        zh: '汇集',
+        summary: '每个 rank 提供自己的数据，root 按来源 rank 顺序收齐所有数据块。',
+        output: '只有 root 得到全部数据块',
+        use: '离线评测汇总时，把每个 rank 的定长统计张量收集到负责写结果的 rank。',
+        api: 'dist.gather',
+        detail: 'root 的结果依次是 R0、R1、R2、R3 的数据，各块原值保留。其他 rank 参与发送，且没有汇集后的输出。',
+        rooted: true,
+        build(root) {
+          return {
+            input: localChips(),
+            output: rootedChips(root, localChips().flat()),
+            edges: modelRanks.map(source => [source, root]),
+            info: [
+              '每个 rank 提供一块，依次记为 A、B、C、D。',
+              `所有数据块汇到 R${root}，按来源 rank 排列。`,
+              `R${root} 的接收缓冲区含 A、B、C、D。`,
+            ],
+          };
+        },
+      },
+      reduce: {
+        en: 'Reduce',
+        zh: '归约到根',
+        summary: '对所有 rank 的同一位置做逐元素归约，只有 root 得到最终结果。',
+        output: '只有 root 得到完整归约结果',
+        use: '把各 rank 的训练损失和样本数分别求和，由日志 rank 算出全局平均损失。',
+        api: 'dist.reduce',
+        detail: '示例使用 SUM，逐列相加得到 [10, 20, 30, 40]。Reduce 也可以使用后端支持的 MAX、MIN 等运算，图中只标出保证有效的结果。',
+        rooted: true,
+        mode: 'reduce',
+        build(root) {
+          return {
+            input: reduceInput(),
+            output: rootedChips(root, reducedChips()),
+            edges: modelRanks.map(source => [source, root]),
+            info: [
+              '每个 rank 提供形状相同的四元素向量。',
+              `在每个位置上做求和，结果交给 R${root}。`,
+              `R${root} 得到 [10, 20, 30, 40]。`,
+            ],
+          };
+        },
+      },
+      'all-reduce': {
+        en: 'All-Reduce',
+        zh: '全归约',
+        summary: '对所有 rank 的同一位置做逐元素归约，并把完整结果交给每个 rank。',
+        output: '每个 rank 得到完整归约结果',
+        use: '数据并行副本聚合同名参数的梯度，也可用于张量并行层汇总各自的部分和。',
+        api: 'dist.all_reduce',
+        detail: '结果分布等价于 Reduce 后 Broadcast，也等价于 Reduce-Scatter 后 All-Gather。在浮点运算中，求和顺序会影响最终舍入。',
+        mode: 'reduce',
+        build() {
+          return {
+            input: reduceInput(),
+            output: modelRanks.map(reducedChips),
+            edges: allRankEdges(),
+            info: [
+              '每个 rank 提供形状相同的四元素向量。',
+              '对四个输入向量按位置求和，所有 rank 都接收结果。',
+              '每个 rank 都得到 [10, 20, 30, 40]。',
+            ],
+          };
+        },
+      },
+      'all-gather': {
+        en: 'All-Gather',
+        zh: '全汇集',
+        summary: '每个 rank 提供一块数据，最终每个 rank 都按来源顺序拿到完整分块列表。',
+        output: '每个 rank 得到全部原始分块',
+        use: 'FSDP 在计算某层前汇集参数分片，临时恢复该层所需的完整权重。',
+        api: 'dist.all_gather',
+        detail: '每个 rank 输出 [A, B, C, D]，块的值保持原样。这里画的是等长版本，拼接到单个张量时也可使用 dist.all_gather_into_tensor。',
+        build() {
+          return {
+            input: localChips(),
+            output: modelRanks.map(() => localChips().flat()),
+            edges: allRankEdges(),
+            info: [
+              'R0 到 R3 分别持有一块 A、B、C、D。',
+              '每个 rank 的一份原始分块都进入各 rank 的接收缓冲区。',
+              '组内每个 rank 都收齐了 A、B、C、D。',
+            ],
+          };
+        },
+      },
+      'reduce-scatter': {
+        en: 'Reduce-Scatter',
+        zh: '归约分片',
+        summary: '先按位置归约全部输入，再让每个 rank 只保留归约结果中的对应分块。',
+        output: '每个 rank 得到一块归约结果',
+        use: 'FSDP 在反向传播时归约梯度，并把各梯度分片交给持有对应参数分片的 rank。',
+        api: 'dist.reduce_scatter_tensor',
+        detail: 'Rj 领取归约结果的第 j 块。这里每块只有一个元素，实际通常是一段向量。对各 rank 的输出再做 All-Gather，就会得到完整归约结果。',
+        mode: 'reduce',
+        build() {
+          return {
+            input: reduceInput(),
+            output: reducedChips().map(chip => [chip]),
+            edges: allRankEdges(),
+            info: [
+              '每个 rank 的输入按目标 rank 分成四个等长块。',
+              '逐位置相加得到 [10, 20, 30, 40]，第 j 块交给 Rj。',
+              'R0、R1、R2、R3 分别得到 10、20、30、40。',
+            ],
+          };
+        },
+      },
+      'all-to-all': {
+        en: 'All-to-All',
+        zh: '全互换',
+        summary: '每个 rank 为各目标准备不同分块，最后各自收齐所有来源发给自己的分块。',
+        output: '每个 rank 从每个来源得到一块',
+        use: 'MoE 专家并行按专家所在 rank 分发 token，专家执行后通常还要反向交换结果。',
+        api: 'dist.all_to_all_single',
+        detail: '字母表示源 rank，下标表示目标 rank。每行输入按目标排，每行输出按来源排。例如 R2 的输出依次是 A₂、B₂、C₂、D₂。',
+        build() {
+          return {
+            ...allToAllBuffers(modelRanks.map(() => modelRanks.map(() => 1))),
+            info: [
+              '每个 rank 按目的地准备四个等长数据块。',
+              '带下标 j 的块交给 Rj，本地块留在原 rank。',
+              '每个 rank 收到目标下标相同、来源不同的一列分块。',
+            ],
+          };
+        },
+      },
+      'all-gather-v': {
+        en: 'All-Gatherv',
+        zh: '变长全汇集',
+        summary: '每个 rank 可以贡献不同长度的数据，每个 rank 都按来源顺序收齐同一组变长分块。',
+        output: '每个 rank 得到相同的变长分块列表',
+        use: '汇集分布式生成中各 rank 产出的变长 token 或候选数据。',
+        api: 'dist.all_gather',
+        detail: '通常先交换长度，再分配每个来源对应的输出缓冲区。×n 表示该块有 n 个元素。变长支持取决于后端，也可统一补齐后汇集再按长度裁剪。',
+        build() {
+          const sizes = [2, 1, 3, 1];
+          const input = modelRanks.map(rank => {
+            const suffix = sizes[rank] === 1 ? '' : `×${sizes[rank]}`;
+            return [[`${sourceLabels[rank]}${suffix}`, rank]];
+          });
+          return {
+            input,
+            output: modelRanks.map(() => input.flat()),
+            edges: allRankEdges(),
+            info: [
+              'R0 至 R3 的分块长度分别为 2、1、3、1。',
+              '各 rank 收集所有来源的分块，并保留原长度。',
+              '各 rank 都收到相同的四个块，总长度为 7。',
+            ],
+          };
+        },
+      },
+      'all-to-all-v': {
+        en: 'All-to-Allv',
+        zh: '变长全互换',
+        summary: '每个源和目标之间的分块大小都可以不同，也可以是零。',
+        output: '各 rank 收到专属且可能不同长度的数据',
+        use: 'MoE 路由中，不同 rank 的 token 命中各专家的数量通常不同，可按实际计数交换。',
+        api: 'dist.all_to_all_single',
+        detail: '×n 表示长度为 n，零长度分块省略。发送端的 input_split_sizes 按目标排列，接收端的 output_split_sizes 按来源排列。对应源和目标的计数必须匹配。',
+        build() {
+          const blockSizes = [
+            [2, 0, 1, 0],
+            [1, 1, 0, 4],
+            [0, 2, 1, 0],
+            [0, 1, 2, 2],
+          ];
+          return {
+            ...allToAllBuffers(blockSizes),
+            info: [
+              '各源 rank 按目标组织分块，长度可不同。',
+              '只在计数大于零的源与目标之间传送数据，接收端按来源收块。',
+              'R0 至 R3 的接收总长度分别为 3、4、4、6。',
+            ],
+          };
+        },
+      },
+      'send-recv': {
+        en: 'Send / Recv',
+        zh: '单向点对点',
+        summary: '发送端把数据交给指定接收端，两端匹配一次传输。',
+        output: '指定接收方得到发送缓冲区的数据',
+        use: '流水线并行中，上一阶段把微批次的前向激活发给下一阶段。',
+        api: 'dist.send / dist.recv',
+        detail: '示例仅涉及发送端 R0 与接收端 R1。异步版本 dist.isend 与 dist.irecv 返回请求句柄，可在需要使用缓冲区时等待完成。',
+        build() {
+          const data = localChips()[0];
+          return {
+            input: rootedChips(0, data),
+            output: rootedChips(1, data),
+            edges: [[0, 1]],
+            info: [
+              'R0 准备发送缓冲区，R1 准备匹配的接收缓冲区。',
+              'R0 把 A 发往 R1。',
+              'R1 的接收缓冲区得到 A。',
+            ],
+          };
+        },
+      },
+      sendrecv: {
+        en: 'Sendrecv',
+        zh: '成对收发',
+        summary: '将一次发送和一次接收配成一组，发送与接收可面向同一或不同的对端。',
+        output: '每个参与方收到指定来源的数据',
+        use: '环式上下文并行可用成对收发轮转 K/V 分块，一次向下一跳发送并从上一跳接收。',
+        api: 'dist.batch_isend_irecv',
+        detail: '这里用两 rank 做同伴互换，环式实现中的发送对象和接收对象也可以不同。PyTorch 可将 dist.isend 与 dist.irecv 放在同一批，再等待两项请求。',
+        build() {
+          const [a, b] = localChips();
+          return {
+            input: [a, b, [], []],
+            output: [b, a, [], []],
+            edges: [[0, 1], [1, 0]],
+            info: [
+              'R0 准备 A，R1 准备 B，双方各有接收缓冲区。',
+              '两项传输成对匹配，R0 发 A 给 R1，同时 R1 发 B 给 R0。',
+              'R0 收到 B，R1 收到 A。',
+            ],
+          };
+        },
+      },
+      barrier: {
+        en: 'Barrier',
+        zh: '栅栏同步',
+        summary: '所有成员到达同一个同步点后，组内的 rank 才能越过栅栏。',
+        output: '组内成员全部到达后放行',
+        use: '协调训练阶段切换，例如其他 rank 等待主 rank 完成共享文件初始化。',
+        api: 'dist.barrier',
+        detail: '图中显示到达与放行状态，应用张量无需交换。具体后端可能用额外的控制消息或内部集合通信实现同步。',
+        mode: 'barrier',
+        build() {
+          return {
+            input: modelRanks.map(rank => [['到达', rank]]),
+            output: modelRanks.map(() => [['放行', reducedColor]]),
+            edges: [],
+            info: [
+              '各 rank 运行到相同的 Barrier 调用。',
+              '已到达的 rank 等待剩余成员进入。',
+              '组内成员都已到达，栅栏放行。',
+            ],
+          };
+        },
+      },
+    };
+
+    const defaultPrimitive = 'all-to-all';
+    const colors = ['#abefd1', '#abcfff', '#dab9ff', '#ffd09c', '#fff0ab'];
+    const inputDuration = 560;
+    const transferDuration = 1280;
+    const endTime = inputDuration + transferDuration;
+    const barrierArrival = [.08, .21, .37, .57];
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+    const byId = id => document.getElementById(id);
+    const ui = {
+      nav: byId('primitive-nav'),
+      select: byId('primitive-select'),
+      title: byId('primitive-title'),
+      en: byId('primitive-en'),
+      zh: byId('primitive-zh'),
+      summary: byId('primitive-summary'),
+      rootControl: byId('root-control'),
+      root: byId('root-select'),
+      play: byId('play'),
+      playIcon: byId('play-icon'),
+      playLabel: byId('play-label'),
+      phases: Array.from(document.querySelectorAll('.phase')),
+      phaseAction: byId('phase-action'),
+      phaseResult: byId('phase-result'),
+      area: byId('flow-area'),
+      canvas: byId('wire-canvas'),
+      inputs: byId('inputs'),
+      outputs: byId('outputs'),
+      stageInfo: byId('stage-info'),
+      focusHint: byId('focus-hint'),
+      clearFocus: byId('clear-focus'),
+      note: byId('diagram-note'),
+      ownership: byId('ownership'),
+      use: byId('llm-use'),
+      api: byId('api'),
+      detail: byId('detail'),
+    };
+    const context = ui.canvas.getContext('2d');
+    const state = {
+      id: defaultPrimitive,
+      primitive: primitives[defaultPrimitive],
+      root: 0,
+      phase: 2,
+      focus: null,
+      model: null,
+      frame: 0,
+      elapsed: 0,
+      running: false,
+      paused: false,
+    };
+
+    function create(tag, className, text) {
+      const element = document.createElement(tag);
+      if (className) element.className = className;
+      if (text !== undefined) element.textContent = text;
+      return element;
+    }
+
+    function setupNavigation() {
+      byId('primitive-count').textContent = `${Object.keys(primitives).length} 种`;
+      for (const group of primitiveGroups) {
+        const section = create('section', 'nav-group');
+        section.append(create('h3', '', group.label));
+        const options = create('optgroup');
+        options.label = group.label;
+        for (const id of group.ids) {
+          const { en, zh } = primitives[id];
+          const button = create('button', 'primitive-button', en);
+          button.type = 'button';
+          button.dataset.primitive = id;
+          button.setAttribute('aria-label', `${en} ${zh}`);
+          section.append(button);
+          const option = create('option', '', `${en} · ${zh}`);
+          option.value = id;
+          options.append(option);
+        }
+        ui.nav.append(section);
+        ui.select.append(options);
+      }
+      ui.nav.addEventListener('click', event => {
+        const button = event.target.closest('button[data-primitive]');
+        if (button) selectPrimitive(button.dataset.primitive);
+      });
+      ui.select.addEventListener('change', () => selectPrimitive(ui.select.value));
+      document.querySelector('#patterns').addEventListener('click', event => {
+        const button = event.target.closest('button[data-primitive]');
+        if (!button) return;
+        selectPrimitive(button.dataset.primitive);
+        ui.title.focus({ preventScroll: true });
+        byId('explorer').scrollIntoView({ behavior: reducedMotion.matches ? 'instant' : 'smooth' });
+      });
+    }
+
+    function selectPrimitive(id) {
+      stopPlayback();
+      state.id = id;
+      state.primitive = primitives[id];
+      state.model = state.primitive.build(state.root);
+      state.focus = null;
+      state.phase = 2;
+      ui.select.value = id;
+      for (const button of ui.nav.querySelectorAll('button')) {
+        button.setAttribute('aria-pressed', String(button.dataset.primitive === id));
+      }
+      const { en, zh, summary, rooted, mode, output, use, api, detail } = state.primitive;
+      ui.en.textContent = en;
+      ui.zh.textContent = zh;
+      ui.summary.textContent = summary;
+      ui.rootControl.hidden = !rooted;
+      ui.ownership.textContent = output;
+      ui.use.textContent = use;
+      ui.api.textContent = api;
+      ui.detail.textContent = detail;
+      ui.phaseAction.textContent = mode === 'barrier' ? '同步' : '传输';
+      ui.phaseResult.textContent = mode === 'barrier' ? '放行' : '输出';
+      ui.note.textContent = {
+        barrier: '虚线表示同步关系，卡片显示到达和放行状态。',
+        reduce: 'Σ 表示逐元素求和，连线表示对结果的贡献。实际通信路径由后端选择。',
+      }[mode] ?? '颜色与字母标记数据来源。实线表示跨 Rank 的逻辑数据流，虚线表示本地保留。';
+      renderStage();
+    }
+
+    function createRankCard(rank, chips, isOutput) {
+      const focusable = isOutput && state.primitive.mode !== 'barrier';
+      const card = create(focusable ? 'button' : 'div', 'rank-card');
+      card.dataset.rank = rank;
+      if (focusable) card.type = 'button';
+      const label = create('span', 'rank-label', `R${rank}`);
+      const isRoot = state.primitive.rooted && rank === state.root;
+      if (isRoot) label.append(create('span', 'root-label', 'ROOT'));
+      card.append(label);
+
+      const values = create('span', 'chips');
+      const waitingForOutput = isOutput && state.phase === 0 && chips.length > 0;
+      if (waitingForOutput || chips.length === 0) {
+        values.append(create('span', 'empty', waitingForOutput ? '待输出' : '—'));
+      } else {
+        for (const [text, color] of chips) {
+          const chip = create('span', 'chip', text);
+          chip.style.setProperty('--token', colors[color]);
+          if (isOutput && state.phase === 1) chip.classList.add('is-pending');
+          values.append(chip);
+        }
+      }
+      card.append(values);
+      if (focusable) {
+        const blockList = chips.map(([text]) => text).join('、');
+        const description = waitingForOutput ? '待输出' : state.phase === 1 && blockList ? `预计收到 ${blockList}` : blockList || '无输出';
+        card.setAttribute('aria-label', `R${rank}${isRoot ? ' 根 Rank' : ''} 输出，${description}。查看数据来源。`);
+      }
+      return card;
+    }
+
+    function renderStage() {
+      ui.inputs.replaceChildren(...state.model.input.map((row, rank) => createRankCard(rank, row, false)));
+      ui.outputs.replaceChildren(...state.model.output.map((row, rank) => createRankCard(rank, row, true)));
+      for (const [index, button] of ui.phases.entries()) {
+        button.setAttribute('aria-pressed', String(index === state.phase));
+      }
+      renderFocus();
+    }
+
+    function renderFocus() {
+      const { id, phase, focus, model, primitive } = state;
+      const incoming = model.edges.filter(([, destination]) => destination === focus).map(([source]) => source);
+      const destinationBlocks = model.output[focus] ?? [];
+      for (const [rank, card] of Array.from(ui.inputs.children).entries()) {
+        const contributes = incoming.includes(rank);
+        card.classList.toggle('is-muted', focus !== null && !contributes);
+        for (const [index, chip] of Array.from(card.querySelectorAll('.chip')).entries()) {
+          const [label, color] = model.input[rank][index];
+          const feedsOutput = primitive.mode === 'reduce'
+            ? id !== 'reduce-scatter' || index === focus
+            : destinationBlocks.some(([value, source]) => value === label && source === color);
+          chip.classList.toggle('is-unrelated', focus !== null && contributes && !feedsOutput);
+        }
+      }
+      for (const [rank, card] of Array.from(ui.outputs.children).entries()) {
+        card.classList.toggle('is-muted', focus !== null && rank !== focus);
+        card.classList.toggle('is-focused', rank === focus);
+        if (card.tagName === 'BUTTON') card.setAttribute('aria-pressed', String(rank === focus));
+      }
+      const focusDescription = incoming.length
+        ? `R${focus} 的来源是 ${incoming.map(rank => `R${rank}`).join('、')}。`
+        : `R${focus} 没有此原语的输出。`;
+      ui.stageInfo.textContent = focus === null ? model.info[phase] : focusDescription;
+      ui.focusHint.hidden = focus !== null || primitive.mode === 'barrier';
+      ui.clearFocus.hidden = focus === null;
+      draw();
+    }
+
+    function setPhase(phase) {
+      if (state.phase === phase) return;
+      state.phase = phase;
+      renderStage();
+    }
+
+    function playbackLabel() {
+      ui.playIcon.textContent = state.running ? '⏸' : '▶';
+      ui.playLabel.textContent = state.running ? '暂停播放' : state.paused ? '继续播放' : '播放过程';
+    }
+
+    function stopPlayback() {
+      cancelAnimationFrame(state.frame);
+      state.running = false;
+      state.paused = false;
+      state.elapsed = 0;
+      playbackLabel();
+    }
+
+    function togglePlayback() {
+      if (state.running) {
+        cancelAnimationFrame(state.frame);
+        state.running = false;
+        state.paused = true;
+        playbackLabel();
+        return;
+      }
+      if (!state.paused) {
+        state.elapsed = 0;
+        setPhase(0);
+      }
+      state.running = true;
+      state.paused = false;
+      playbackLabel();
+      let last;
+      function tick(now) {
+        state.elapsed += last === undefined ? 0 : now - last;
+        last = now;
+        if (state.elapsed >= endTime) {
+          stopPlayback();
+          setPhase(2);
+          return;
+        }
+        setPhase(state.elapsed >= inputDuration ? 1 : 0);
+        if (state.phase === 1) draw();
+        state.frame = requestAnimationFrame(tick);
+      }
+      state.frame = requestAnimationFrame(tick);
+    }
+
+    function transferProgress() {
+      if (state.phase === 2) return 1;
+      if (state.phase === 0) return 0;
+      if (state.running || state.paused) return Math.max(0, (state.elapsed - inputDuration) / transferDuration);
+      return .49;
+    }
+
+    function edgePoint(card, side, area, offset = 0) {
+      const rect = card.getBoundingClientRect();
+      const x = side === 'left' ? rect.left - 2 : rect.right + 2;
+      return [x - area.left, rect.top + rect.height / 2 - area.top + offset];
+    }
+
+    function bezier(points, t) {
+      const rest = 1 - t;
+      return [0, 1].map(axis => rest ** 3 * points[0][axis]
+        + 3 * rest ** 2 * t * points[1][axis]
+        + 3 * rest * t ** 2 * points[2][axis]
+        + t ** 3 * points[3][axis]);
+    }
+
+    function drawWire(from, to, color, { dashed = false, arrow = true, opacity = .75, width = 1.45, pulse } = {}) {
+      const bend = (to[0] - from[0]) * .47;
+      const controls = [from, [from[0] + bend, from[1]], [to[0] - bend, to[1]], to];
+      context.globalAlpha = opacity;
+      context.strokeStyle = context.fillStyle = color;
+      context.lineWidth = width;
+      context.setLineDash(dashed ? [3, 5] : []);
+      context.beginPath();
+      context.moveTo(...from);
+      context.bezierCurveTo(...controls[1], ...controls[2], ...to);
+      context.stroke();
+      context.setLineDash([]);
+      if (arrow) {
+        const size = width > 2 ? 6 : 4.5;
+        context.beginPath();
+        context.moveTo(...to);
+        context.lineTo(to[0] - size, to[1] - size * .65);
+        context.lineTo(to[0] - size, to[1] + size * .65);
+        context.closePath();
+        context.fill();
+      }
+      if (pulse !== undefined && pulse >= 0 && pulse <= 1) {
+        const [x, y] = bezier(controls, pulse);
+        context.globalAlpha = Math.min(1, opacity + .2);
+        context.beginPath();
+        context.arc(x, y, width > 2 ? 3.6 : 2.8, 0, Math.PI * 2);
+        context.fill();
+      }
+      context.globalAlpha = 1;
+    }
+
+    function drawHub([x, y], text, active, radius) {
+      context.beginPath();
+      context.arc(x, y, radius, 0, Math.PI * 2);
+      context.fillStyle = active ? '#463f29' : '#22332c';
+      context.fill();
+      context.strokeStyle = active ? colors[4] : '#7e9387';
+      context.lineWidth = 1;
+      context.stroke();
+      context.fillStyle = active ? colors[4] : '#c7d7ce';
+      context.font = text === 'Σ' ? '700 22px system-ui' : '700 11px system-ui';
+      context.textAlign = 'center';
+      context.textBaseline = 'middle';
+      context.fillText(text, x, y);
+    }
+
+    function drawAggregate(inputs, outputs, area, progress, pulseEnabled) {
+      const barrier = state.primitive.mode === 'barrier';
+      const leftX = edgePoint(inputs[0], 'right', area)[0];
+      const rightX = edgePoint(outputs[0], 'left', area)[0];
+      const centerY = (edgePoint(inputs[0], 'right', area)[1] + edgePoint(inputs[3], 'right', area)[1]) / 2;
+      const center = [(leftX + rightX) / 2, centerY];
+      const radius = Math.min(21, (rightX - leftX) / 4);
+      const ready = progress >= (barrier ? .65 : .5);
+      const edges = state.model.edges;
+      const sources = new Set(edges.filter(([, dest]) => state.focus === null || state.focus === dest).map(([src]) => src));
+      const destinations = new Set(edges.map(([, dest]) => dest));
+      const narrow = rightX - leftX < 66;
+      for (const rank of modelRanks) {
+        if (barrier) {
+          const arrived = progress >= barrierArrival[rank];
+          const chip = inputs[rank].querySelector('.chip');
+          const status = arrived ? '到达' : '进入前';
+          if (chip.textContent !== status) chip.textContent = status;
+          if (state.phase === 0) continue;
+          drawWire(edgePoint(inputs[rank], 'right', area), [center[0] - radius, centerY], colors[rank], {
+            dashed: true, arrow: false, opacity: arrived ? .8 : .28,
+          });
+          drawWire([center[0] + radius, centerY], edgePoint(outputs[rank], 'left', area), colors[4], {
+            dashed: true, arrow: ready, opacity: ready ? .85 : .24,
+          });
+          continue;
+        }
+        if (state.phase === 0) continue;
+        if (edges.some(([src]) => src === rank)) {
+          drawWire(edgePoint(inputs[rank], 'right', area), [center[0] - radius, centerY], colors[rank], {
+            arrow: false, opacity: sources.has(rank) ? .8 : .18, pulse: pulseEnabled ? progress * 2 : undefined,
+          });
+        }
+        if (destinations.has(rank)) {
+          const emphasis = state.focus === null || state.focus === rank;
+          drawWire([center[0] + radius, centerY], edgePoint(outputs[rank], 'left', area), colors[4], {
+            arrow: true, opacity: emphasis ? (ready ? .86 : .36) : .17,
+            pulse: pulseEnabled && emphasis ? progress * 2 - 1 : undefined,
+          });
+        }
+      }
+      const hubLabel = barrier ? (ready ? (narrow ? '✓' : '到齐') : (narrow ? '···' : '等待')) : 'Σ';
+      if (state.phase !== 0) drawHub(center, hubLabel, ready, radius);
+    }
+
+    function draw() {
+      if (!context) return;
+      const area = ui.area.getBoundingClientRect();
+      if (!area.width || !area.height) return;
+      const pixelRatio = Math.min(devicePixelRatio || 1, 3);
+      const width = Math.round(area.width * pixelRatio);
+      const height = Math.round(area.height * pixelRatio);
+      if (ui.canvas.width !== width || ui.canvas.height !== height) {
+        ui.canvas.width = width;
+        ui.canvas.height = height;
+      }
+      context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+      context.clearRect(0, 0, area.width, area.height);
+      const inputs = ui.inputs.children;
+      const outputs = ui.outputs.children;
+      if (!inputs.length) return;
+      const progress = transferProgress();
+      const pulseEnabled = state.phase === 1 && !reducedMotion.matches;
+      if (state.primitive.mode) {
+        drawAggregate(inputs, outputs, area, progress, pulseEnabled);
+        return;
+      }
+      if (state.phase === 0) return;
+
+      // Paint the highlighted destination last so the selected paths remain readable at crossings.
+      const { edges } = state.model;
+      const drawOrder = state.focus === null ? edges : [
+        ...edges.filter(([, dest]) => dest !== state.focus),
+        ...edges.filter(([, dest]) => dest === state.focus),
+      ];
+      for (const [source, dest] of drawOrder) {
+        const selected = state.focus === dest;
+        const dim = state.focus !== null && !selected;
+        const local = source === dest;
+        const from = edgePoint(inputs[source], 'right', area, local ? 0 : (dest - 1.5) * 4);
+        const to = edgePoint(outputs[dest], 'left', area, local ? 0 : (source - 1.5) * 4);
+        const sideDelay = pulseEnabled ? (source * .03 + dest * .017) : 0;
+        drawWire(from, to, colors[source], {
+          dashed: local,
+          arrow: !local,
+          opacity: dim ? .13 : selected ? .95 : edges.length > 8 ? .62 : .86,
+          width: selected ? 2.25 : 1.45,
+          pulse: pulseEnabled && !local && !dim ? progress * 1.24 - sideDelay : undefined,
+        });
+      }
+    }
+
+    ui.root.addEventListener('change', () => {
+      state.root = Number(ui.root.value);
+      selectPrimitive(state.id);
+    });
+    ui.play.addEventListener('click', togglePlayback);
+    for (const button of ui.phases) {
+      button.addEventListener('click', () => {
+        stopPlayback();
+        setPhase(Number(button.dataset.phase));
+        draw();
+      });
+    }
+    ui.outputs.addEventListener('click', event => {
+      const card = event.target.closest('button[data-rank]');
+      if (!card) return;
+      const rank = Number(card.dataset.rank);
+      state.focus = rank === state.focus ? null : rank;
+      renderFocus();
+    });
+    ui.clearFocus.addEventListener('click', () => {
+      const previous = ui.outputs.children[state.focus];
+      state.focus = null;
+      renderFocus();
+      previous.focus();
+    });
+    setupNavigation();
+    selectPrimitive(defaultPrimitive);
+    new ResizeObserver(draw).observe(ui.area);
+  </script>
+</body>
+</html>

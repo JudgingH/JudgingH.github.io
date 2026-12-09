@@ -1,5 +1,13 @@
 # JudgingH.github.io
 
+## 分布式通信图解
+
+- [LLM 分布式通信图解](https://judgingh.github.io/llm-distributed-communication.html)
+
+  用四个 Rank 演示 Broadcast、All-Reduce、All-Gather、Reduce-Scatter、All-to-All 等 13 种常见通信原语。支持分阶段播放、切换根 Rank、追踪接收数据块，并标注 PyTorch 接口和 LLM 并行场景。
+
+  下载 [llm-distributed-communication.html](./llm-distributed-communication.html) 后，用浏览器打开即可离线使用。分享时只需发送这一个文件，样式和脚本都已内嵌。页面中的参考文档链接需要联网访问。
+
 ## 模型结构图谱
 
 - [DeepSeek-V4.1-Flash 模型结构交互图谱](https://judgingh.github.io/deepseek-v41-flash-atlas.html)
