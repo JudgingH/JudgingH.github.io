@@ -192,6 +192,27 @@
     button.caption-action { cursor: pointer; color: #c2eed5; text-decoration: underline; text-underline-offset: 3px; }
     .diagram-note { color: var(--muted); font-size: .78rem; margin-top: 9px; }
 
+    .traffic { margin-top: 18px; padding: 15px; border: 1px solid var(--line); border-radius: 10px; background: #f8f9f6; }
+    .traffic-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 14px; margin-bottom: 10px; }
+    .traffic-header h3 { font-size: 1.08rem; }
+    .traffic-type { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); font-size: .78rem; }
+    .traffic-type select { min-height: 34px; padding-block: 3px; }
+    .traffic-layout { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.4fr); gap: 14px 24px; align-items: start; }
+    .traffic-schedule { color: var(--accent); font-size: .84rem; font-weight: 750; }
+    .traffic-description { margin-top: 5px; font-size: .86rem; }
+    .traffic-note { margin-top: 7px; color: var(--muted); font-size: .76rem; }
+    .traffic-table { width: 100%; border-collapse: collapse; font-size: .8rem; }
+    .traffic-table th, .traffic-table td { padding: 4px 8px; border-bottom: 1px solid var(--line); }
+    .traffic-table th { text-align: left; }
+    .traffic-table thead th { color: var(--muted); font-size: .76rem; }
+    .traffic-table th:not(:first-child), .traffic-table td { text-align: right; }
+    .traffic-table th[scope="row"] { font-weight: 650; }
+    .traffic-table tr.is-root { background: var(--accent-soft); }
+    .traffic-root { margin-left: 5px; color: var(--accent); font: 650 .62rem var(--mono); }
+    .traffic-value { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .traffic-elements { margin-left: 6px; color: var(--muted); font-size: .72rem; }
+    .traffic-table tfoot th, .traffic-table tfoot td { border-bottom: 0; }
+
     .takeaways { display: grid; grid-template-columns: .85fr 1.5fr 1.15fr; gap: 17px; margin-top: 17px; padding-top: 16px; border-top: 1px solid var(--line); }
     .takeaways h3 { font-size: .76rem; color: var(--muted); margin-bottom: 5px; }
     .takeaways p { font-size: .86rem; }
@@ -264,6 +285,9 @@
       .chips { gap: 2px; }
       .chip { min-width: 17px; height: 22px; padding-inline: 2px; font-size: .67rem; }
       .diagram-caption { padding-inline: 9px; grid-template-columns: minmax(0, 1fr); }
+      .traffic { padding: 10px; }
+      .traffic-layout { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+      .traffic-table th, .traffic-table td { padding-inline: 5px; }
       .takeaways { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
       .takeaways > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
       .patterns { padding-block: 28px 24px; }
@@ -352,6 +376,31 @@
         </figure>
         <p id="diagram-note" class="diagram-note"></p>
 
+        <section class="traffic" aria-labelledby="traffic-title">
+          <header class="traffic-header">
+            <h3 id="traffic-title">各 Rank 的传输量</h3>
+            <label id="traffic-type-control" class="traffic-type">示例数据类型
+              <select id="traffic-type">
+                <option value="4">FP32 · 4 B/元素</option>
+                <option value="2">FP16 / BF16 · 2 B/元素</option>
+              </select>
+            </label>
+          </header>
+          <div class="traffic-layout">
+            <div>
+              <p id="traffic-schedule" class="traffic-schedule"></p>
+              <p id="traffic-description" class="traffic-description"></p>
+              <p class="traffic-note">图中普通块按 1 个元素计，×n 表示 n 个元素。表中只统计一次完整调用的跨 Rank 张量有效载荷，B 为字节。实际链路流量随算法、拓扑与协议而变。</p>
+            </div>
+            <table class="traffic-table">
+              <caption class="sr-only">每个 Rank 跨 Rank 发送和接收的张量载荷</caption>
+              <thead><tr><th scope="col">Rank</th><th scope="col">发送</th><th scope="col">接收</th></tr></thead>
+              <tbody id="traffic-rows"></tbody>
+              <tfoot><tr id="traffic-total"></tr></tfoot>
+            </table>
+          </div>
+        </section>
+
         <div class="takeaways">
           <section><h3>输出落点</h3><p id="ownership"></p></section>
           <section><h3>LLM 用法</h3><p id="llm-use"></p></section>
@@ -413,6 +462,7 @@
       <div class="sources">
         <strong>参考文档</strong>
         <a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/usage/collectives.html">NCCL Collectives</a>
+        <a href="https://github.com/NVIDIA/nccl-tests/blob/master/doc/PERFORMANCE.md">NCCL 通信量与带宽</a>
         <a href="https://docs.pytorch.org/docs/stable/distributed.html">PyTorch Distributed（dist）</a>
         <a href="https://docs.pytorch.org/docs/stable/distributed.fsdp.fully_shard.html">PyTorch FSDP2</a>
         <a href="https://docs.nvidia.com/megatron-core/developer-guide/0.18.1/user-guide/parallelism-guide.html">Megatron Core 并行策略</a>
@@ -462,7 +512,7 @@
         const count = counts[source][destination];
         if (count === 0) return [];
         const suffix = count === 1 ? '' : `×${count}`;
-        return [[`${sourceLabels[source]}${partitionIndices[destination]}${suffix}`, source]];
+        return [[`${sourceLabels[source]}${partitionIndices[destination]}${suffix}`, source, count]];
       };
 
       return {
@@ -660,7 +710,7 @@
           const sizes = [2, 1, 3, 1];
           const input = modelRanks.map(rank => {
             const suffix = sizes[rank] === 1 ? '' : `×${sizes[rank]}`;
-            return [[`${sourceLabels[rank]}${suffix}`, rank]];
+            return [[`${sourceLabels[rank]}${suffix}`, rank, sizes[rank]]];
           });
           return {
             input,
@@ -767,6 +817,86 @@
       },
     };
 
+    function trafficExample(id, root, model) {
+      const rankCount = model.input.length;
+      const peers = rankCount - 1;
+      const sent = Array(rankCount).fill(0);
+      const received = Array(rankCount).fill(0);
+      const countElements = row => row.reduce((total, [, , count = 1]) => total + count, 0);
+
+      if (id === 'barrier') {
+        return {
+          sent,
+          received,
+          schedule: '应用数据口径',
+          description: '每个 rank 发送和接收的应用数据都是 0 元素。PyTorch 的 NCCL 后端会对一个单元素张量执行内部 All-Reduce，表中仅计应用数据。',
+          barrier: true,
+        };
+      }
+
+      if (['all-gather', 'reduce-scatter', 'all-reduce'].includes(id)) {
+        const allReduce = id === 'all-reduce';
+        const shardSize = id === 'all-gather' ? countElements(model.input[0]) : countElements(model.input[0]) / rankCount;
+        const rounds = allReduce ? 2 * peers : peers;
+        const elements = rounds * shardSize;
+        const roundLabel = allReduce ? `(${peers} + ${peers})` : String(peers);
+        return {
+          sent: sent.fill(elements),
+          received: received.fill(elements),
+          schedule: allReduce ? '双阶段环形' : '环形通信',
+          description: `${allReduce ? '先环形 Reduce-Scatter，再环形 All-Gather。' : ''}每轮向下一跳发送一块、从上一跳接收一块。每个 rank 的发送量和接收量各为 ${roundLabel} × ${shardSize} = ${elements} 元素。`,
+        };
+      }
+
+      const transfers = model.input.map(() => Array(rankCount).fill(0));
+      if (id === 'reduce') {
+        model.input.forEach((row, source) => {
+          if (source !== root) transfers[source][root] = countElements(row);
+        });
+      } else {
+        model.output.forEach((row, destination) => {
+          for (const [, source, count = 1] of row) {
+            if (source !== destination) transfers[source][destination] += count;
+          }
+        });
+      }
+
+      transfers.forEach((destinations, source) => {
+        destinations.forEach((count, destination) => {
+          sent[source] += count;
+          received[destination] += count;
+        });
+      });
+
+      const incoming = destination => transfers.map(row => row[destination]);
+      const sumLabel = parts => parts.filter(Boolean).join(' + ') || '0';
+      const schedules = {
+        broadcast: '根 rank 直发',
+        scatter: '根 rank 按块直发',
+        gather: '直送根 rank',
+        reduce: '直送根 rank 后求和',
+        'all-gather-v': '各源直接分发',
+        'all-to-all': '各源按目标直发',
+        'all-to-all-v': '非零分块直发',
+        'send-recv': '单向直发',
+        sendrecv: '双向直发',
+      };
+      const peer = root === 0 ? 1 : 0;
+      const descriptions = {
+        broadcast: `R${root} 向另外 ${peers} 个 rank 各发送 ${received[peer]} 元素，共 ${peers} × ${received[peer]} = ${sent[root]} 元素。根 rank 的本地副本计 0。`,
+        scatter: `R${root} 给另外 ${peers} 个 rank 各发一个 ${received[peer]} 元素的分块，共 ${sumLabel(transfers[root])} = ${sent[root]} 元素。本地分块计 0。`,
+        gather: `另外 ${peers} 个 rank 各向 R${root} 发送 ${sent[peer]} 元素。R${root} 接收 ${sumLabel(incoming(root))} = ${received[root]} 元素，本地贡献计 0。`,
+        reduce: `另外 ${peers} 个 rank 各把 ${sent[peer]} 元素的向量送到 R${root}，所以 R${root} 接收 ${peers} × ${sent[peer]} = ${received[root]} 元素，再与本地向量求和。`,
+        'all-gather-v': `以 R0 为例，把自己的 ${countElements(model.input[0])} 元素块直接发给其余 ${peers} 个 rank，发送 ${peers} × ${countElements(model.input[0])} = ${sent[0]} 元素，接收 ${sumLabel(incoming(0))} = ${received[0]} 元素。`,
+        'all-to-all': `每个 rank 向其余 ${peers} 个 rank 各发送一个 ${transfers[0][1]} 元素的块，发送和接收各 ${peers} × ${transfers[0][1]} = ${sent[0]} 元素。发给自己的分块计 0。`,
+        'all-to-all-v': `以 R1 为例，发往其他 rank 的分块共 ${sumLabel(transfers[1])} = ${sent[1]} 元素，来自其他 rank 的分块共 ${sumLabel(incoming(1))} = ${received[1]} 元素。本地分块和空分块均计 0。`,
+        'send-recv': `R0 向 R1 传输一次，共 ${sent[0]} 元素。此操作只有 R0 发送、R1 接收。`,
+        sendrecv: `R0 向 R1 发 ${sent[0]} 元素，R1 向 R0 发 ${sent[1]} 元素。两次传输让双方各发送 ${sent[0]} 元素、各接收 ${received[0]} 元素。`,
+      };
+
+      return { sent, received, schedule: schedules[id], description: descriptions[id] };
+    }
+
     const defaultPrimitive = 'all-to-all';
     const colors = ['#abefd1', '#abcfff', '#dab9ff', '#ffd09c', '#fff0ab'];
     const inputDuration = 560;
@@ -798,6 +928,12 @@
       focusHint: byId('focus-hint'),
       clearFocus: byId('clear-focus'),
       note: byId('diagram-note'),
+      trafficTypeControl: byId('traffic-type-control'),
+      trafficType: byId('traffic-type'),
+      trafficSchedule: byId('traffic-schedule'),
+      trafficDescription: byId('traffic-description'),
+      trafficRows: byId('traffic-rows'),
+      trafficTotal: byId('traffic-total'),
       ownership: byId('ownership'),
       use: byId('llm-use'),
       api: byId('api'),
@@ -886,6 +1022,40 @@
         reduce: 'Σ 表示逐元素求和，连线表示对结果的贡献。实际通信路径由后端选择。',
       }[mode] ?? '颜色与字母标记数据来源。实线表示跨 Rank 的逻辑数据流，虚线表示本地保留。';
       renderStage();
+      renderTraffic();
+    }
+
+    function trafficAmount(elements, bytesPerElement) {
+      const cell = create('td', 'traffic-value');
+      cell.append(
+        create('strong', 'mono', `${elements * bytesPerElement} B`),
+        create('span', 'traffic-elements', `${elements} 元素`),
+      );
+      return cell;
+    }
+
+    function renderTraffic() {
+      const { sent, received, schedule, description, barrier } = trafficExample(state.id, state.root, state.model);
+      const bytesPerElement = Number(ui.trafficType.value);
+      ui.trafficTypeControl.hidden = Boolean(barrier);
+      ui.trafficSchedule.textContent = schedule;
+      ui.trafficDescription.textContent = description;
+      const rows = modelRanks.map(rank => {
+        const row = create('tr');
+        const heading = create('th', 'mono', `R${rank}`);
+        heading.scope = 'row';
+        if (state.primitive.rooted && rank === state.root) {
+          row.classList.add('is-root');
+          heading.append(create('span', 'traffic-root', 'ROOT'));
+        }
+        row.append(heading, trafficAmount(sent[rank], bytesPerElement), trafficAmount(received[rank], bytesPerElement));
+        return row;
+      });
+      ui.trafficRows.replaceChildren(...rows);
+      const total = create('th', '', '全组合计');
+      total.scope = 'row';
+      const sum = counts => counts.reduce((accumulated, count) => accumulated + count, 0);
+      ui.trafficTotal.replaceChildren(total, trafficAmount(sum(sent), bytesPerElement), trafficAmount(sum(received), bytesPerElement));
     }
 
     function createRankCard(rank, chips, isOutput) {
@@ -1170,6 +1340,7 @@
       state.root = Number(ui.root.value);
       selectPrimitive(state.id);
     });
+    ui.trafficType.addEventListener('change', renderTraffic);
     ui.play.addEventListener('click', togglePlayback);
     for (const button of ui.phases) {
       button.addEventListener('click', () => {
